@@ -432,6 +432,16 @@ ul, ol {
   color: var(--color-text);
 }
 
+/* Gold buttons inside menus ("Start Studying", "Open Chat") keep their dark text.
+   Without this, the gray menu-link color above overrides .btn-primary. */
+.nav-links a.btn-primary,
+.nav-links a.btn-primary:hover,
+.mobile-menu a.btn-primary,
+.mobile-menu a.btn-primary:hover {
+  color: var(--color-bg);
+  font-weight: var(--weight-semibold);
+}
+
 /* ──── Skeleton Loaders ──── */
 .skeleton {
   background: linear-gradient(90deg,
