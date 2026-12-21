@@ -126,6 +126,14 @@
   margin-bottom: var(--space-3);
 }
 
+.auth-note {
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-muted);
+  text-align: center;
+  margin: 0 var(--space-6) var(--space-4);
+}
+
 .auth-success {
   text-align: center;
   padding: var(--space-6) var(--space-4);

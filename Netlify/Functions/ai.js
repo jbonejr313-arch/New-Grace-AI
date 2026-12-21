@@ -1,5 +1,6 @@
 // netlify/functions/ai.js
 const { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } = require("@google/generative-ai");
+const guard = require("../lib/guard");
 
 exports.handler = async function(event, context) {
   console.log("Function called!", event.httpMethod);
@@ -7,7 +8,7 @@ exports.handler = async function(event, context) {
   const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'POST, OPTIONS'
   };
 
@@ -23,28 +24,57 @@ exports.handler = async function(event, context) {
     };
   }
 
-  try {
-    const requestBody = JSON.parse(event.body || "{}");
-    const userQuestion = requestBody.message;
+  let quotaUserId = null;
 
-    if (!userQuestion) {
-      return {
-        statusCode: 400,
-        headers,
-        body: JSON.stringify({ error: "No question provided" })
-      };
+  try {
+    // 1. Must be signed in
+    const user = await guard.getUserFromEvent(event);
+    if (!user) {
+      return guard.json(401, headers, { error: "auth_required", message: "Please sign in to chat with Grace.AI." });
     }
 
-    console.log("Processing question:", userQuestion);
+    let requestBody;
+    try {
+      requestBody = JSON.parse(event.body || "{}");
+    } catch (e) {
+      return guard.json(400, headers, { error: "Invalid request" });
+    }
+
+    // 2. Size limits
+    const userQuestion = typeof requestBody.message === "string" ? requestBody.message.trim() : "";
+    if (!userQuestion) {
+      return guard.json(400, headers, { error: "No question provided" });
+    }
+    if (userQuestion.length > guard.MAX_MESSAGE_CHARS) {
+      return guard.json(413, headers, {
+        error: "too_long",
+        message: "Your message is too long. Please keep it under " + guard.MAX_MESSAGE_CHARS.toLocaleString("en-US") + " characters."
+      });
+    }
+
+    const rawHistory = Array.isArray(requestBody.history) ? requestBody.history : [];
+    const history = rawHistory
+      .slice(-guard.MAX_HISTORY_MESSAGES)
+      .filter(function(m) { return m && typeof m.text === "string"; })
+      .map(function(m) {
+        return { role: m.role === "user" ? "user" : "model", text: m.text.slice(0, guard.MAX_HISTORY_ITEM_CHARS) };
+      });
+
+    // 3. Daily limit (failed answers are refunded below)
+    const quota = await guard.consumeQuota(user.id, "chat");
+    if (!quota.allowed) {
+      return guard.json(429, headers, {
+        error: "daily_limit",
+        message: "You've reached today's limit of " + quota.limit + " messages. Your messages reset at midnight Central Time. Come back tomorrow!"
+      });
+    }
+    quotaUserId = user.id;
+
+    console.log("Chat request: " + quota.used + "/" + quota.limit + " today for user " + user.id);
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      console.log("GEMINI_API_KEY is missing");
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: "API key not configured" })
-      };
+      throw new Error("GEMINI_API_KEY is missing");
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
@@ -84,8 +114,7 @@ exports.handler = async function(event, context) {
           ],
         });
 
-        const history = requestBody.history || [];
-        const historyText = history.slice(-10).map(function(msg) {
+        const historyText = history.map(function(msg) {
           var role = msg.role === 'user' ? 'User' : 'Grace.AI';
           return role + ': ' + msg.text;
         }).join('\n\n');
@@ -151,19 +180,14 @@ SENSITIVE TOPICS:
       headers,
       body: JSON.stringify({
         message: response,
-        model_used: modelUsed
+        model_used: modelUsed,
+        remaining: Math.max(0, quota.limit - quota.used)
       })
     };
 
   } catch (error) {
     console.log("Function error:", error);
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({
-        error: "Failed to generate response",
-        details: error.message
-      })
-    };
+    if (quotaUserId) await guard.refundQuota(quotaUserId, "chat");
+    return guard.json(500, headers, { error: "Failed to generate response" });
   }
 };

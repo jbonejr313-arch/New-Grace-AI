@@ -69,6 +69,38 @@ function onAuthStateChange(callback) {
   });
 }
 
+// ── AI Request Helpers (chat + study builder) ──
+
+// Error with a code the page can react to: 'auth_required', 'daily_limit', 'too_long' or 'failed'
+function ApiError(code, message) {
+  var err = new Error(message || code);
+  err.code = code;
+  return err;
+}
+
+// Headers for AI requests, including the signed-in user's token.
+// Throws ApiError('auth_required') when nobody is signed in.
+async function authHeaders() {
+  var session = await getSession();
+  if (!session || !session.access_token) {
+    throw ApiError('auth_required', 'Please sign in to continue.');
+  }
+  return {
+    'Content-Type': 'application/json',
+    'Authorization': 'Bearer ' + session.access_token
+  };
+}
+
+// Turns a non-OK AI response into an ApiError carrying the server's friendly message.
+async function apiErrorFrom(response) {
+  var data = {};
+  try { data = await response.json(); } catch (e) {}
+  if (response.status === 401) return ApiError('auth_required', data.message);
+  if (response.status === 429) return ApiError('daily_limit', data.message);
+  if (response.status === 413) return ApiError('too_long', data.message);
+  return ApiError('failed', 'Request failed with status ' + response.status);
+}
+
 // ── Conversation Persistence ──
 
 async function saveConversation(id, title, messages) {

@@ -1,10 +1,16 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
+const guard = require("../lib/guard");
+
+// Must match the radio button values in study/builder.html
+const ALLOWED_AUDIENCES = ["Personal study", "Small group (2-8 people)", "Youth group", "Adult Sunday school class"];
+const ALLOWED_LENGTHS = ["3", "5", "7"];
+const ALLOWED_DEPTHS = ["Introductory", "Intermediate", "Deep dive"];
 
 exports.handler = async function(event) {
   const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'POST, OPTIONS'
   };
 
@@ -16,16 +22,50 @@ exports.handler = async function(event) {
     return { statusCode: 405, headers, body: JSON.stringify({ error: "Method Not Allowed" }) };
   }
 
-  try {
-    const { topic, audience, length, depth } = JSON.parse(event.body || "{}");
+  let quotaUserId = null;
 
-    if (!topic) {
-      return { statusCode: 400, headers, body: JSON.stringify({ error: "No topic provided" }) };
+  try {
+    // 1. Must be signed in
+    const user = await guard.getUserFromEvent(event);
+    if (!user) {
+      return guard.json(401, headers, { error: "auth_required", message: "Please sign in to build a study." });
     }
+
+    let body;
+    try {
+      body = JSON.parse(event.body || "{}");
+    } catch (e) {
+      return guard.json(400, headers, { error: "Invalid request" });
+    }
+
+    // 2. Validate inputs (only the options the form offers)
+    const topic = typeof body.topic === "string" ? body.topic.trim() : "";
+    if (!topic) {
+      return guard.json(400, headers, { error: "No topic provided" });
+    }
+    if (topic.length > guard.MAX_TOPIC_CHARS) {
+      return guard.json(413, headers, {
+        error: "too_long",
+        message: "Please keep your topic under " + guard.MAX_TOPIC_CHARS + " characters."
+      });
+    }
+    const audience = ALLOWED_AUDIENCES.includes(body.audience) ? body.audience : ALLOWED_AUDIENCES[0];
+    const length = ALLOWED_LENGTHS.includes(String(body.length)) ? String(body.length) : "3";
+    const depth = ALLOWED_DEPTHS.includes(body.depth) ? body.depth : ALLOWED_DEPTHS[0];
+
+    // 3. Daily limit (failed generations are refunded below)
+    const quota = await guard.consumeQuota(user.id, "study");
+    if (!quota.allowed) {
+      return guard.json(429, headers, {
+        error: "daily_limit",
+        message: "You've reached today's limit of " + quota.limit + " studies. Your limit resets at midnight Central Time. Come back tomorrow!"
+      });
+    }
+    quotaUserId = user.id;
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return { statusCode: 500, headers, body: JSON.stringify({ error: "API key not configured" }) };
+      throw new Error("GEMINI_API_KEY is missing");
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
@@ -103,10 +143,7 @@ Requirements:
 
   } catch (error) {
     console.error("Study generation error:", error);
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({ error: "Failed to generate study", details: error.message })
-    };
+    if (quotaUserId) await guard.refundQuota(quotaUserId, "study");
+    return guard.json(500, headers, { error: "Failed to generate study" });
   }
 };

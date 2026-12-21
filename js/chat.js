@@ -272,20 +272,24 @@
     if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
-  function addError(message, retryFn) {
+  // retryFn (optional): shows a button that removes the error and runs it
+  // btnLabel (optional): button text, defaults to "Retry"
+  function addError(message, retryFn, btnLabel) {
     var div = document.createElement('div');
     div.className = 'message msg-ai';
     div.innerHTML =
       '<div class="msg-avatar">G</div>' +
       '<div class="msg-error">' +
         '<p>' + escapeHtml(message) + '</p>' +
-        '<button class="retry-btn">Retry</button>' +
+        (retryFn ? '<button class="retry-btn">' + escapeHtml(btnLabel || 'Retry') + '</button>' : '') +
       '</div>';
 
-    div.querySelector('.retry-btn').addEventListener('click', function() {
-      div.parentNode.removeChild(div);
-      if (retryFn) retryFn();
-    });
+    if (retryFn) {
+      div.querySelector('.retry-btn').addEventListener('click', function() {
+        div.parentNode.removeChild(div);
+        retryFn();
+      });
+    }
 
     messagesContainer.appendChild(div);
     scrollToBottom();
@@ -303,13 +307,41 @@
     });
   }
 
+  // ── Sign-in gate ──
+  var SIGNIN_NOTE = 'Sign in or create a free account to chat with Grace.AI.';
+  var sendAfterSignIn = false;
+
+  function promptSignIn() {
+    sendAfterSignIn = true;
+    if (typeof openAuthModal === 'function') openAuthModal('signin', SIGNIN_NOTE);
+  }
+
+  // Once they sign in, send the message they were trying to send
+  if (typeof onAuthStateChange === 'function') {
+    onAuthStateChange(function(event) {
+      if (event === 'SIGNED_IN' && sendAfterSignIn && input.value.trim()) {
+        sendAfterSignIn = false;
+        handleSend();
+      }
+    });
+  }
+
   // ── Send ──
   async function handleSend() {
     var text = input.value.trim();
     if (!text || isLoading) return;
+    if (text.length > MAX_MESSAGE_CHARS) { updateCharCount(); return; }
+
+    // Check sign-in before showing the message, so the text stays in the box
+    var session = typeof getSession === 'function' ? await getSession() : null;
+    if (!session) {
+      promptSignIn();
+      return;
+    }
 
     input.value = '';
     autoResize();
+    updateCharCount();
     addMessage('user', text);
 
     isLoading = true;
@@ -322,10 +354,23 @@
       addMessage('assistant', response);
     } catch (error) {
       removeLoading(loader);
-      addError("Something went wrong. Please try again.", function() {
+      var retry = function() {
         input.value = text;
         handleSend();
-      });
+      };
+      if (error.code === 'daily_limit') {
+        addError(error.message || "You've reached today's message limit. Come back tomorrow!");
+      } else if (error.code === 'auth_required') {
+        // Session expired: put the text back so it sends after they sign in again
+        addError('Your session has expired. Please sign in again.', function() {
+          input.value = text;
+          promptSignIn();
+        }, 'Sign in');
+      } else if (error.code === 'too_long') {
+        addError(error.message);
+      } else {
+        addError("Something went wrong. Please try again.", retry);
+      }
     }
 
     isLoading = false;
@@ -339,6 +384,25 @@
     input.style.height = Math.min(input.scrollHeight, 150) + 'px';
   }
 
+  // ── Character count (only shows near the limit) ──
+  var charCount = document.getElementById('chat-char-count');
+
+  function updateCharCount() {
+    if (!charCount) return;
+    var len = input.value.length;
+    var over = len > MAX_MESSAGE_CHARS;
+    if (len < MAX_MESSAGE_CHARS * 0.85) {
+      charCount.style.display = 'none';
+    } else {
+      charCount.style.display = 'block';
+      charCount.textContent = over
+        ? len.toLocaleString() + ' / ' + MAX_MESSAGE_CHARS.toLocaleString() + ' characters. Please shorten your message to send it.'
+        : len.toLocaleString() + ' / ' + MAX_MESSAGE_CHARS.toLocaleString() + ' characters';
+      charCount.classList.toggle('over', over);
+    }
+    if (!isLoading) sendBtn.disabled = over;
+  }
+
   // ── Event Listeners ──
   sendBtn.addEventListener('click', handleSend);
 
@@ -349,7 +413,10 @@
     }
   });
 
-  input.addEventListener('input', autoResize);
+  input.addEventListener('input', function() {
+    autoResize();
+    updateCharCount();
+  });
 
   chips.forEach(function(chip) {
     chip.addEventListener('click', function() {

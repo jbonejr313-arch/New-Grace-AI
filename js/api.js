@@ -24,11 +24,16 @@ function clearHistory() {
   sessionStorage.removeItem(HISTORY_KEY);
 }
 
+// Must match MAX_MESSAGE_CHARS in Netlify/lib/guard.js
+const MAX_MESSAGE_CHARS = 4000;
+
+// authHeaders() and apiErrorFrom() live in supabase.js (shared with the study builder)
 async function sendMessage(message) {
   try {
+    const headers = await authHeaders();
     const response = await fetch('/.netlify/functions/ai', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({
         message: message,
         history: conversationHistory.slice(-10)
@@ -36,7 +41,7 @@ async function sendMessage(message) {
     });
 
     if (!response.ok) {
-      throw new Error('Request failed with status ' + response.status);
+      throw await apiErrorFrom(response);
     }
 
     const data = await response.json();

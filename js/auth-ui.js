@@ -17,6 +17,7 @@
         '<div class="auth-header">' +
           '<div class="auth-logo">GRACE<span class="logo-dot">.</span>AI</div>' +
         '</div>' +
+        '<p class="auth-note" id="auth-note" style="display:none;"></p>' +
         '<div class="auth-tabs">' +
           '<button class="auth-tab active" data-tab="signin">Sign In</button>' +
           '<button class="auth-tab" data-tab="signup">Create Account</button>' +
@@ -158,9 +159,13 @@
 
   // ── Public API ──
 
-  window.openAuthModal = function(tab) {
+  // note (optional): short line explaining why sign-in is needed
+  window.openAuthModal = function(tab, note) {
     createModal();
     if (tab) switchTab(tab);
+    var noteEl = document.getElementById('auth-note');
+    noteEl.textContent = note || '';
+    noteEl.style.display = note ? 'block' : 'none';
     modal.classList.add('open');
     document.body.style.overflow = 'hidden';
   };

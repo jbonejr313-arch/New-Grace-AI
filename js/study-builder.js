@@ -63,6 +63,18 @@
     var length = document.querySelector('input[name="length"]:checked').value;
     var depth = document.querySelector('input[name="depth"]:checked').value;
 
+    // Must be signed in to generate a study
+    var headers;
+    try {
+      headers = await authHeaders();
+    } catch (authErr) {
+      generateAfterSignIn = true;
+      if (typeof openAuthModal === 'function') {
+        openAuthModal('signin', 'Sign in or create a free account to build a study.');
+      }
+      return;
+    }
+
     generateBtn.disabled = true;
     setStep(2);
     var loadInterval = animateLoading();
@@ -70,11 +82,11 @@
     try {
       var response = await fetch('/.netlify/functions/study-generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headers,
         body: JSON.stringify({ topic: topic, audience: audience, length: length, depth: depth })
       });
 
-      if (!response.ok) throw new Error('Generation failed');
+      if (!response.ok) throw await apiErrorFrom(response);
       var data = await response.json();
 
       clearInterval(loadInterval);
@@ -89,13 +101,30 @@
       }
     } catch (err) {
       clearInterval(loadInterval);
-      loadingStatus.textContent = 'Something went wrong. Please try again.';
+      var friendly = (err.code === 'daily_limit' || err.code === 'too_long') && err.message;
+      if (err.code === 'auth_required') friendly = 'Your session has expired. Please sign in again.';
+      loadingStatus.textContent = friendly || 'Something went wrong. Please try again.';
       setTimeout(function() {
         setStep(1);
         generateBtn.disabled = false;
-      }, 2000);
+        if (err.code === 'auth_required' && typeof openAuthModal === 'function') {
+          generateAfterSignIn = true;
+          openAuthModal('signin', 'Sign in again to build your study.');
+        }
+      }, friendly ? 4500 : 2000);
     }
   });
+
+  // After signing in from the prompt above, continue generating automatically
+  var generateAfterSignIn = false;
+  if (typeof onAuthStateChange === 'function') {
+    onAuthStateChange(function(event) {
+      if (event === 'SIGNED_IN' && generateAfterSignIn) {
+        generateAfterSignIn = false;
+        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
+  }
 
   var currentStudyData = null;
 
