@@ -1,5 +1,6 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const guard = require("../lib/guard");
+const models = require("../lib/models");
 
 // Must match the radio button values in study/builder.html
 const ALLOWED_AUDIENCES = ["Personal study", "Small group (2-8 people)", "Youth group", "Adult Sunday school class"];
@@ -107,33 +108,23 @@ Requirements:
 - Use ESV translation references
 - Each day must have 3-4 observation questions, 2-3 interpretation questions, and 1-2 application prompts`;
 
-    const modelOptions = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"];
-    let result = null;
+    // Picks the model (Flash only, adapts if Google retires one) — see Netlify/lib/models.js
+    // A reply that isn't a valid study throws, so the next model gets a turn.
+    const outcome = await models.generateWithFallback(apiKey, async function(modelName) {
+      const model = genAI.getGenerativeModel({ model: modelName });
+      const genResult = await model.generateContent(prompt);
+      const text = genResult.response.text();
 
-    for (const modelName of modelOptions) {
-      try {
-        const model = genAI.getGenerativeModel({ model: modelName });
-        const genResult = await model.generateContent(prompt);
-        const text = genResult.response.text();
-
-        // Extract JSON from response (handle potential markdown wrapping)
-        let jsonStr = text;
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          jsonStr = jsonMatch[0];
-        }
-
-        result = JSON.parse(jsonStr);
-        break;
-      } catch (err) {
-        console.log(`Model ${modelName} failed:`, err.message);
-        continue;
+      // Extract JSON from response (handle potential markdown wrapping)
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      const study = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+      if (!study || !study.title || !Array.isArray(study.days)) {
+        throw new Error("Study response missing title or days");
       }
-    }
-
-    if (!result) {
-      throw new Error("All models failed to generate a study");
-    }
+      return study;
+    });
+    const result = outcome.result;
+    console.log("Study generated with " + outcome.model);
 
     return {
       statusCode: 200,

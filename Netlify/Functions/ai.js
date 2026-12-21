@@ -1,6 +1,7 @@
 // netlify/functions/ai.js
 const { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } = require("@google/generative-ai");
 const guard = require("../lib/guard");
+const models = require("../lib/models");
 
 exports.handler = async function(event, context) {
   console.log("Function called!", event.httpMethod);
@@ -79,19 +80,8 @@ exports.handler = async function(event, context) {
 
     const genAI = new GoogleGenerativeAI(apiKey);
 
-    const modelOptions = [
-      "gemini-2.5-flash",
-      "gemini-2.0-flash",
-      "gemini-2.5-pro"
-    ];
-
-    let modelUsed = "";
-    let response = "";
-
-    for (const modelName of modelOptions) {
-      try {
-        console.log(`Trying model: ${modelName}`);
-
+    // Picks the model (Flash only, adapts if Google retires one) — see Netlify/lib/models.js
+    const outcome = await models.generateWithFallback(apiKey, async function(modelName) {
         const model = genAI.getGenerativeModel({
           model: modelName,
           safetySettings: [
@@ -164,22 +154,15 @@ SENSITIVE TOPICS:
           ? systemPrompt + '\n\nConversation so far:\n' + historyText + '\n\nUser: ' + userQuestion + '\n\nRespond as Grace.AI:'
           : systemPrompt + '\n\nThe user said: "' + userQuestion + '"\n\nRespond as Grace.AI:';
 
-        console.log("Generating response...");
         const result = await model.generateContent(prompt);
-        response = result.response.text();
-        modelUsed = modelName;
+        const text = result.response.text();
+        if (!text || !text.trim()) throw new Error("Empty response");
+        return text;
+    });
 
-        console.log(`Response generated successfully with ${modelName}`);
-        break;
-      } catch (error) {
-        console.log(`Model ${modelName} failed:`, error.message);
-        continue;
-      }
-    }
-
-    if (!response) {
-      throw new Error("All models failed to generate a response");
-    }
+    const response = outcome.result;
+    const modelUsed = outcome.model;
+    console.log("Response generated successfully with " + modelUsed);
 
     return {
       statusCode: 200,
