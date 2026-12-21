@@ -5,6 +5,10 @@
 [functions]
   node_bundler = "esbuild"
 
+# Touch the database daily so Supabase's free plan doesn't auto-pause it
+[functions."keep-awake"]
+  schedule = "@daily"
+
 [dev]
   publish = "."
   functions = "Netlify/Functions"

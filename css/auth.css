@@ -126,6 +126,26 @@
   margin-bottom: var(--space-3);
 }
 
+.auth-link {
+  display: block;
+  margin: var(--space-4) auto 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-link:hover {
+  color: var(--color-gold);
+}
+
+.auth-help {
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-4);
+}
+
 .auth-note {
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed);

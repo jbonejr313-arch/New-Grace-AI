@@ -55,6 +55,24 @@ async function signIn(email, password) {
   return result.data;
 }
 
+// Emails a password reset link that opens /reset-password.html
+async function requestPasswordReset(email) {
+  var sb = initSupabase();
+  if (!sb) throw new Error('Supabase not initialized');
+  var result = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + '/reset-password.html'
+  });
+  if (result.error) throw result.error;
+}
+
+// Sets a new password for the signed-in user (used on the reset page)
+async function updatePassword(newPassword) {
+  var sb = initSupabase();
+  if (!sb) throw new Error('Supabase not initialized');
+  var result = await sb.auth.updateUser({ password: newPassword });
+  if (result.error) throw result.error;
+}
+
 async function signOut() {
   var sb = initSupabase();
   if (!sb) return;
