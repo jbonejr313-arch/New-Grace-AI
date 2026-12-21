@@ -200,7 +200,7 @@
   }
 
   function renderFeedItem(item) {
-    var initial = item.is_anonymous ? '?' : (item.display_name ? item.display_name.charAt(0).toUpperCase() : '?');
+    var initial = item.is_anonymous ? '?' : esc(item.display_name ? item.display_name.charAt(0).toUpperCase() : '?');
     var avatarClass = item.is_anonymous ? ' feed-avatar-anon' : '';
     var bodyHtml = '';
 
@@ -213,7 +213,7 @@
           (item.is_answered ? '<span class="prayer-answered-badge">Answered</span>' : '') +
           '</div>' +
           '<div class="feed-post-text">' + esc(item.content.text || '') + '</div>';
-        if (!item.is_answered && item.user_id === currentUserId) {
+        if (!item.is_answered && item.is_mine) {
           bodyHtml += '<button class="mark-answered-btn" data-activity-id="' + item.id + '">Mark as Answered</button>';
         }
         break;

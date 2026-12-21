@@ -67,8 +67,8 @@
       if (!convos || convos.length === 0) return;
       var html = '<div class="history-label">Recent</div>';
       for (var i = 0; i < convos.length; i++) {
-        html += '<a href="#" class="history-item" data-convo-id="' + convos[i].id + '">' +
-          convos[i].title + '</a>';
+        html += '<a href="#" class="history-item" data-convo-id="' + escapeHtml(convos[i].id) + '">' +
+          escapeHtml(convos[i].title) + '</a>';
       }
       history.innerHTML = html;
       var items = history.querySelectorAll('.history-item');
@@ -100,6 +100,7 @@
 
   // ── Formatting ──
   function formatResponse(text) {
+    text = escapeHtml(text);
     const blocks = text.split(/\n\n+/);
     let html = '';
 

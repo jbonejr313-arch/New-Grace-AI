@@ -357,13 +357,9 @@ async function setDisplayName(name) {
 
 // ── Groups ──
 
-function generateInviteCode() {
-  var chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  var code = '';
-  for (var i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
+function groupFromRpc(data) {
+  if (Array.isArray(data)) return data[0] || null;
+  return data || null;
 }
 
 async function createGroup(name, description) {
@@ -372,24 +368,16 @@ async function createGroup(name, description) {
   var user = await getUser();
   if (!user) return null;
 
-  var code = generateInviteCode();
-  var result = await sb.from('groups').insert({
-    name: name,
-    description: description || '',
-    invite_code: code,
-    created_by: user.id
-  }).select().single();
-
-  if (result.error) throw result.error;
-  var group = result.data;
-
-  var displayName = await getDisplayName();
-  await sb.from('group_members').insert({
-    group_id: group.id,
-    user_id: user.id,
-    role: 'leader'
+  var result = await sb.rpc('create_grace_group', {
+    p_name: name,
+    p_description: description || ''
   });
 
+  if (result.error) throw result.error;
+  var group = groupFromRpc(result.data);
+  if (!group || !group.id) throw new Error('Could not create the group');
+
+  var displayName = await getDisplayName();
   await postActivity(group.id, 'joined_group', { display_name: displayName });
   return group;
 }
@@ -400,27 +388,17 @@ async function joinGroup(inviteCode) {
   var user = await getUser();
   if (!user) return null;
 
-  var groupResult = await sb.from('groups')
-    .select('*')
-    .eq('invite_code', inviteCode.toUpperCase().trim())
-    .single();
-
-  if (groupResult.error || !groupResult.data) throw new Error('Invalid invite code');
-  var group = groupResult.data;
-
-  var existing = await sb.from('group_members')
-    .select('id')
-    .eq('group_id', group.id)
-    .eq('user_id', user.id)
-    .single();
-
-  if (existing.data) throw new Error('You are already in this group');
-
-  await sb.from('group_members').insert({
-    group_id: group.id,
-    user_id: user.id,
-    role: 'member'
+  var result = await sb.rpc('join_group_by_code', {
+    p_code: inviteCode
   });
+
+  if (result.error || !result.data) {
+    var message = (result.error && result.error.message) || 'Invalid invite code';
+    if (/already in this group/i.test(message)) throw new Error('You are already in this group');
+    throw new Error('Invalid invite code');
+  }
+  var group = groupFromRpc(result.data);
+  if (!group || !group.id) throw new Error('Invalid invite code');
 
   var displayName = await getDisplayName();
   await postActivity(group.id, 'joined_group', { display_name: displayName });
@@ -457,6 +435,26 @@ async function getMyGroups() {
   });
 }
 
+async function loadDisplayNames(ids) {
+  var sb = initSupabase();
+  var names = {};
+  if (!sb || !ids || ids.length === 0) return names;
+
+  var unique = [];
+  for (var i = 0; i < ids.length; i++) {
+    if (ids[i] && unique.indexOf(ids[i]) === -1) unique.push(ids[i]);
+  }
+  if (unique.length === 0) return names;
+
+  var result = await sb.rpc('display_names_for', { ids: unique });
+  if (result.data) {
+    for (var j = 0; j < result.data.length; j++) {
+      names[result.data[j].id] = result.data[j].display_name || 'Member';
+    }
+  }
+  return names;
+}
+
 async function getGroupMembers(groupId) {
   var sb = initSupabase();
   if (!sb) return [];
@@ -468,17 +466,15 @@ async function getGroupMembers(groupId) {
 
   if (!result.data) return [];
 
+  var ids = result.data.map(function(m) { return m.user_id; });
+  var names = await loadDisplayNames(ids);
   var members = [];
   for (var i = 0; i < result.data.length; i++) {
     var m = result.data[i];
-    var profile = await sb.from('profiles')
-      .select('display_name')
-      .eq('id', m.user_id)
-      .single();
     members.push({
       user_id: m.user_id,
       role: m.role,
-      display_name: (profile.data && profile.data.display_name) || 'Member',
+      display_name: names[m.user_id] || 'Member',
       joined_at: m.joined_at
     });
   }
@@ -513,8 +509,9 @@ async function postActivity(groupId, activityType, content, options) {
   if (options && options.image_url) row.image_url = options.image_url;
   if (options && options.is_anonymous) row.is_anonymous = true;
 
-  var result = await sb.from('activity_feed').insert(row).select().single();
-  return result.data;
+  var result = await sb.from('activity_feed').insert(row);
+  if (result.error) return null;
+  return row;
 }
 
 async function postToAllGroups(activityType, content) {
@@ -530,7 +527,7 @@ async function getFeed(groupId, limit) {
   var user = await getUser();
   if (!user) return [];
 
-  var query = sb.from('activity_feed')
+  var query = sb.from('activity_feed_visible')
     .select('*')
     .order('created_at', { ascending: false })
     .limit(limit || 30);
@@ -543,13 +540,14 @@ async function getFeed(groupId, limit) {
   if (!result.data) return [];
 
   var feed = [];
-  var profileCache = {};
+  var ids = [];
+  for (var n = 0; n < result.data.length; n++) {
+    if (result.data[n].user_id) ids.push(result.data[n].user_id);
+  }
+  var profileCache = await loadDisplayNames(ids);
   for (var i = 0; i < result.data.length; i++) {
     var item = result.data[i];
-    if (!profileCache[item.user_id]) {
-      var p = await sb.from('profiles').select('display_name').eq('id', item.user_id).single();
-      profileCache[item.user_id] = (p.data && p.data.display_name) || 'Member';
-    }
+    if (item.user_id && !profileCache[item.user_id]) profileCache[item.user_id] = 'Member';
 
     var rxResult = await sb.from('reactions')
       .select('reaction_type, user_id')
@@ -571,7 +569,8 @@ async function getFeed(groupId, limit) {
     feed.push({
       id: item.id,
       user_id: item.user_id,
-      display_name: item.is_anonymous ? 'Anonymous' : profileCache[item.user_id],
+      is_mine: !!item.is_mine,
+      display_name: item.is_anonymous ? 'Anonymous' : (profileCache[item.user_id] || 'Member'),
       activity_type: item.activity_type,
       content: item.content,
       image_url: item.image_url || null,
@@ -652,13 +651,11 @@ async function getGroupReflections(groupId, limit) {
   if (!result.data) return [];
 
   var reflections = [];
-  var profileCache = {};
+  var ids = result.data.map(function(r) { return r.user_id; });
+  var profileCache = await loadDisplayNames(ids);
   for (var i = 0; i < result.data.length; i++) {
     var r = result.data[i];
-    if (!profileCache[r.user_id]) {
-      var p = await sb.from('profiles').select('display_name').eq('id', r.user_id).single();
-      profileCache[r.user_id] = (p.data && p.data.display_name) || 'Member';
-    }
+    if (!profileCache[r.user_id]) profileCache[r.user_id] = 'Member';
     reflections.push({
       id: r.id,
       display_name: profileCache[r.user_id],
@@ -847,12 +844,12 @@ async function getGroupStats(groupId) {
 
   var sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString();
 
-  var studiesR = await sb.from('activity_feed')
+  var studiesR = await sb.from('activity_feed_visible')
     .select('id', { count: 'exact', head: true })
     .eq('group_id', groupId)
     .eq('activity_type', 'study_completed');
 
-  var prayersR = await sb.from('activity_feed')
+  var prayersR = await sb.from('activity_feed_visible')
     .select('id', { count: 'exact', head: true })
     .eq('group_id', groupId)
     .eq('activity_type', 'prayer_request');
@@ -861,7 +858,7 @@ async function getGroupStats(groupId) {
     .select('id', { count: 'exact', head: true })
     .eq('group_id', groupId);
 
-  var activeR = await sb.from('activity_feed')
+  var activeR = await sb.from('activity_feed_visible')
     .select('user_id')
     .eq('group_id', groupId)
     .gte('created_at', sevenDaysAgo);
@@ -869,7 +866,7 @@ async function getGroupStats(groupId) {
   var activeUsers = {};
   if (activeR.data) {
     for (var i = 0; i < activeR.data.length; i++) {
-      activeUsers[activeR.data[i].user_id] = true;
+      if (activeR.data[i].user_id) activeUsers[activeR.data[i].user_id] = true;
     }
   }
 
@@ -906,7 +903,7 @@ async function getGroupStats(groupId) {
   }
 
   var mvpCounts = {};
-  var allActivity = await sb.from('activity_feed')
+  var allActivity = await sb.from('activity_feed_visible')
     .select('user_id')
     .eq('group_id', groupId)
     .gte('created_at', sevenDaysAgo);
@@ -914,6 +911,7 @@ async function getGroupStats(groupId) {
   if (allActivity.data) {
     for (var m = 0; m < allActivity.data.length; m++) {
       var uid = allActivity.data[m].user_id;
+      if (!uid) continue;
       mvpCounts[uid] = (mvpCounts[uid] || 0) + 1;
     }
   }
@@ -929,8 +927,8 @@ async function getGroupStats(groupId) {
 
   var mvpName = '--';
   if (mvpId) {
-    var mvpProfile = await sb.from('profiles').select('display_name').eq('id', mvpId).single();
-    if (mvpProfile.data) mvpName = mvpProfile.data.display_name || 'Member';
+    var mvpNames = await loadDisplayNames([mvpId]);
+    if (mvpNames[mvpId]) mvpName = mvpNames[mvpId];
   }
 
   return {

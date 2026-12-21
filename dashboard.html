@@ -16,9 +16,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/base.css?v=15">
-  <link rel="stylesheet" href="/css/pages.css?v=15">
-  <link rel="stylesheet" href="/css/auth.css?v=15">
+  <link rel="stylesheet" href="/css/base.css?v=16">
+  <link rel="stylesheet" href="/css/pages.css?v=16">
+  <link rel="stylesheet" href="/css/auth.css?v=16">
   <style>
     .dashboard-body { flex: 1; padding: var(--space-12) 0; }
     .dashboard-grid {
@@ -42,7 +42,7 @@
     }
     .dash-card p { font-size: var(--text-sm); color: var(--color-text-muted); }
     .dash-stat {
-      font-family: var(--font-display);
+      font-family: var(--font-body);
       font-size: var(--text-4xl);
       font-weight: var(--weight-bold);
       color: var(--color-gold);
@@ -193,15 +193,15 @@
     <footer class="site-footer">
       <div class="container">
         <div class="footer-bottom">
-          <p>&copy; 2025 Grace.AI. Soli Deo Gloria.</p>
+          <p>&copy; 2026 Grace.AI. Soli Deo Gloria.</p>
           <div class="footer-legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></div>
         </div>
       </div>
     </footer>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="/js/supabase.js?v=15"></script>
-  <script src="/js/auth-ui.js?v=15"></script>
+  <script src="/js/supabase.js?v=16"></script>
+  <script src="/js/auth-ui.js?v=16"></script>
   <script>
     document.getElementById('mobile-menu-btn').addEventListener('click',function(){document.getElementById('mobile-menu').classList.toggle('open');});
     if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }

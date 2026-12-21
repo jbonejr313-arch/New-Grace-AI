@@ -93,12 +93,6 @@
       renderStudy(data.study);
       setStep(3);
 
-      if (typeof postToAllGroups === 'function') {
-        postToAllGroups('study_completed', {
-          title: data.study.title,
-          days: data.study.days ? data.study.days.length : 0
-        }).catch(function() {});
-      }
     } catch (err) {
       clearInterval(loadInterval);
       var friendly = (err.code === 'daily_limit' || err.code === 'too_long') && err.message;

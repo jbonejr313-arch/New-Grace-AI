@@ -1,4 +1,4 @@
-const CACHE_NAME = 'graceai-v16';
+const CACHE_NAME = 'graceai-v17';
 const PRECACHE = [
   '/',
   '/chat.html',
